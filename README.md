@@ -22,6 +22,14 @@ and create various plots to show key statistics with `ggplot2`.
 
 ## Gene expression
 
+#### - [Test lfcShrink behaviour when using DESeq2](Test_lfcShrink)
+
+This notebook shows readers the default (unintended) behaviour involving outlier gene expression replacement 
+when one decided to perform log fold change shrinkage using `lfcShrink()`.
+
+Note: Most datasets will not be affected by this when using `lfcShrink()`. 
+It is only an issue if outlier replacement happened, i.e. when you see "replacing outliers and refitting for xxx genes" when running `DESeq()`.
+
 #### - [Visualise differential expression analysis results with MA plot](RNA-seq_DEA_MA-plot)
 
 This notebook shows readers how to use ggplot2 package to create various plots to show the 
