@@ -6,11 +6,23 @@ University of Manchester
 
 December 02, 2026
 
+
+**Content**
+
+1. <a href="#1.-Create-mock-data">Create mock data</a>
+2. <a href="#2.-Introduce-outlier-expression-values-to-some-genes-in-some-samples">Introduce outlier expression values to some genes in some samples</a>
+3. <a href="#3.-Run-DESeq-function">Run `DESeq` function</a>
+- With default settings (`dds1`)
+- With replaced counts (`dds2`)
+- with replacement turned off (`dds3`)
+4. <a href="#4.-See-DEA-results">See DEA results</a>
+5. <a href="#5.-See-how-counts-replacement-affects-the-fold-change-in-detail">See how counts replacement affects the fold change in detail</a>
+
 ---
 
 See [issue #136](https://github.com/thelovelab/DESeq2/issues/136) for more context about this, which was first raised on 2 Oct 2026. 
 
-Some of the code below is adpated from that provided by musharna in [issue #136](https://github.com/thelovelab/DESeq2/issues/136)
+Some of the code below is adapted from that provided by musharna in [issue #136](https://github.com/thelovelab/DESeq2/issues/136)
 
 This affects **apeglm** and **normal**, and DESeq2 has been updated in v1.55.1 to address this issue ([see commit 0bbdc83](https://github.com/thelovelab/DESeq2/commit/0bbdc838df687fba8ca4bfef87a5ddb6f20e0f9f)).
 
@@ -32,6 +44,10 @@ This affects **apeglm** and **normal**, and DESeq2 has been updated in v1.55.1 t
     <p>Please consider using <code>lfcShrink(..., useReplaced=TRUE)</code> if there are outlier genes where their counts are replaced, or use <code>DESeq(..., minReplicatesForReplace=Inf)</code> to never replace outlier counts. See <code>?lfcShrink</code>.</p>
 </div>
 
+<div class="alert alert-success" role="alert">
+    <p>When using <code>DESeq(..., minReplicatesForReplace=Inf)</code>, outliers are correctly reported as such, and does not gain <code>pvalue</code> and <code>padj</code> values, allows user to not select these genes as DEGs.</p>
+</div>
+
 
 ```R
 suppressPackageStartupMessages({
@@ -50,13 +66,13 @@ options(width = 110) # default 80; getOption("width")
 fig()
 ```
 
-## Create demo data
+## 1. Create mock data
 
 
 ```R
 set.seed(7)
-dds <- makeExampleDESeqDataSet(n = 2000, m = 16, betaSD = 1)
-dds
+mock <- makeExampleDESeqDataSet(n = 2000, m = 16, betaSD = 1)
+mock
 ```
 
 
@@ -72,7 +88,7 @@ dds
 
 
 ```R
-counts(dds)[85:89,]
+counts(mock)[85:89,]
 ```
 
 
@@ -92,22 +108,22 @@ counts(dds)[85:89,]
 
 
 
-## Introduce outlier expression values to some genes in some samples
+## 2. Introduce outlier expression values to some genes in some samples
 
 
 ```R
 set.seed(7)
-idx.r <- sample(nrow(dds), 60)
-idx.c <- sample(ncol(dds), 60, replace = TRUE)
-cnt <- counts(dds)
+idx.r <- sample(nrow(mock), 60)
+idx.c <- sample(ncol(mock), 60, replace = TRUE)
+cnt <- counts(mock)
 cnt[cbind(idx.r, idx.c)] <- 5000L
-counts(dds) <- cnt
+counts(mock) <- cnt
 ```
 
 
 ```R
 # For example, gene88 in sample7 has been replaced with outlier expression
-counts(dds)[85:89,]
+counts(mock)[85:89,]
 ```
 
 
@@ -127,15 +143,17 @@ counts(dds)[85:89,]
 
 
 
-## Run `DESeq` function
+## 3. Run `DESeq` function
+
+### With default settings
 
 Note on the message where 64 genes were replaced and refitted.
 
-New counts are available in `assay(dds, "replaceCounts")`
+New counts are available in `assay(dds1, "replaceCounts")`
 
 
 ```R
-dds <- DESeq(dds)
+dds1 <- DESeq(mock)
 ```
 
     estimating size factors
@@ -162,7 +180,7 @@ dds <- DESeq(dds)
 
 
 ```R
-rep <- which(mcols(dds)$replace %in% TRUE)
+rep <- which(mcols(dds1)$replace %in% TRUE)
 
 cat(sprintf("%d outliers refitted", length(rep)))
 ```
@@ -171,7 +189,7 @@ cat(sprintf("%d outliers refitted", length(rep)))
 
 
 ```R
-counts(dds)[rep,1:14][1:5,] # original counts
+counts(dds1)[rep,1:14][1:5,] # original counts
 ```
 
 
@@ -193,7 +211,7 @@ counts(dds)[rep,1:14][1:5,] # original counts
 
 
 ```R
-assay(dds, "replaceCounts")[rep,1:14][1:5,] # replaced counts
+assay(dds1, "replaceCounts")[rep,1:14][1:5,] # replaced counts
 ```
 
 
@@ -213,41 +231,91 @@ assay(dds, "replaceCounts")[rep,1:14][1:5,] # replaced counts
 
 
 
-## Create a new `dds` to store `replaceCounts` in the `counts` slot.
+### Create a new `DESeqDataSet` to store `replaceCounts` in the `counts` slot.
 
 
 ```R
-dds_r <- dds
-counts(dds_r) <- assay(dds, "replaceCounts")
+dds2 <- dds1
+counts(dds2) <- assay(dds1, "replaceCounts")
 ```
 
-## See DEA results
+### Run `DESeq` function with `minReplicatesForReplace=Inf`
+
+
+```R
+dds3 <- DESeq(mock, minReplicatesForReplace=Inf)
+```
+
+    estimating size factors
+    
+    estimating dispersions
+    
+    gene-wise dispersion estimates
+    
+    mean-dispersion relationship
+    
+    final dispersion estimates
+    
+    fitting model and testing
+    
+
+
+
+```R
+cat(sprintf("%d outliers refitted", length(which(mcols(dds3)$replace %in% TRUE))))
+```
+
+    0 outliers refitted
+
+## 4. See DEA results
 
 ### Default, `lfcShrink` not performed
 
 
 ```R
-mle <- results(dds, name = "condition_B_vs_A", lfcThreshold = 0)
+unshrunk <- results(dds1, name = "condition_B_vs_A", lfcThreshold = 0)
 ```
 
 
 ```R
-table("[MLE] Is padj < 0.05" = mle$padj < 0.05, useNA = "always")
+summary(unshrunk)
+```
+
+    
+    out of 1999 with nonzero total read count
+    adjusted p-value < 0.1
+    LFC > 0 (up)       : 332, 17%
+    LFC < 0 (down)     : 358, 18%
+    outliers [1]       : 0, 0%
+    low counts [2]     : 117, 5.9%
+    (mean count < 2)
+    [1] see 'cooksCutoff' argument of ?results
+    [2] see 'independentFiltering' argument of ?results
+    
+
+
+
+```R
+table("Is padj < 0.05" = unshrunk$padj < 0.05, "Is outlier" = mcols(dds1)$replace, useNA = "always")
 ```
 
 
-    [MLE] Is padj < 0.05
-    FALSE  TRUE  <NA> 
-     1326   556   118 
+                  Is outlier
+    Is padj < 0.05 FALSE TRUE <NA>
+             FALSE  1288   38    0
+             TRUE    539   17    0
+             <NA>    108    9    1
 
 
-### `lfcShrink` performed (use the default apeglm)
+### Run `lfcShrink` on `dds1` (use the default apeglm)
 
 Default behaviour is to pass the original counts to apeglm, while parameter estimates and p-values come from the replaced-count fit.
 
+Here, the number of genes in "LFC > 0 (up)" and "LFC < 0 (down)" is different from the `unshrunk` results.
+
 
 ```R
-old <- lfcShrink(dds, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold = 0)
+old <- lfcShrink(dds1, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold = 0)
 ```
 
     using 'apeglm' for LFC shrinkage. If used in published research, please cite:
@@ -259,22 +327,44 @@ old <- lfcShrink(dds, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold =
 
 
 ```R
-table("[Old] Is padj < 0.05" = old$padj < 0.05, useNA = "always")
+summary(old)
+```
+
+    
+    out of 1999 with nonzero total read count
+    adjusted p-value < 0.1
+    LFC > 0 (up)       : 337, 17%
+    LFC < 0 (down)     : 353, 18%
+    outliers [1]       : 0, 0%
+    low counts [2]     : 117, 5.9%
+    (mean count < 2)
+    [1] see 'cooksCutoff' argument of ?results
+    [2] see 'independentFiltering' argument of ?results
+    
+
+
+
+```R
+table("Is padj < 0.05" = old$padj < 0.05, "Is outlier" = mcols(dds1)$replace, useNA = "always")
 ```
 
 
-    [Old] Is padj < 0.05
-    FALSE  TRUE  <NA> 
-     1326   556   118 
+                  Is outlier
+    Is padj < 0.05 FALSE TRUE <NA>
+             FALSE  1288   38    0
+             TRUE    539   17    0
+             <NA>    108    9    1
 
 
-### `lfcShrink` performed (use the default apeglm)
+### Run `lfcShrink` on `dds2` (use the default apeglm)
 
 Here, "replaceCounts" is to pass  to apeglm, together with parameter estimates and p-values come from the replaced-count fit.
 
+Also, the number of genes in "LFC > 0 (up)" and "LFC < 0 (down)" is the same as the unshrunk results.
+
 
 ```R
-new <- lfcShrink(dds_r, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold = 0)
+new <- lfcShrink(dds2, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold = 0)
 ```
 
     using 'apeglm' for LFC shrinkage. If used in published research, please cite:
@@ -286,83 +376,210 @@ new <- lfcShrink(dds_r, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold
 
 
 ```R
-table("[New] Is padj < 0.05" = new$padj < 0.05, useNA = "always")
+summary(new)
+```
+
+    
+    out of 1999 with nonzero total read count
+    adjusted p-value < 0.1
+    LFC > 0 (up)       : 332, 17%
+    LFC < 0 (down)     : 358, 18%
+    outliers [1]       : 0, 0%
+    low counts [2]     : 117, 5.9%
+    (mean count < 2)
+    [1] see 'cooksCutoff' argument of ?results
+    [2] see 'independentFiltering' argument of ?results
+    
+
+
+
+```R
+table("Is padj < 0.05" = new$padj < 0.05, "Is outlier" = mcols(dds1)$replace, useNA = "always")
 ```
 
 
-    [New] Is padj < 0.05
-    FALSE  TRUE  <NA> 
-     1326   556   118 
+                  Is outlier
+    Is padj < 0.05 FALSE TRUE <NA>
+             FALSE  1288   38    0
+             TRUE    539   17    0
+             <NA>    108    9    1
 
 
-## See how it affects the fold change in detail
+### Run `lfcShrink` on `dds3` (use the default apeglm)
 
-While the number of DEGs is unchanged, the estimated fold change of outliers can have their signs (+/-) flipped, i.e. a negative log2fc can become a positive value, and vice versa.
+When using `minReplicatesForReplace=Inf`, the outliers counts are not replaced. Instead, it is reported as outliers when using `summary()`. 
+
+Also, outliers genes have `NA` for both pvalue and padj. This is the expected behaviour with regard to outliers, see [Note on p-values set to NA](https://bioconductor.org/packages/release/bioc/vignettes/DESeq2/inst/doc/DESeq2.html#pvaluesNA).
+
+
+```R
+noReplacement <- lfcShrink(dds3, coef = "condition_B_vs_A", type = "apeglm", lfcThreshold = 0)
+```
+
+    using 'apeglm' for LFC shrinkage. If used in published research, please cite:
+        Zhu, A., Ibrahim, J.G., Love, M.I. (2018) Heavy-tailed prior distributions for
+        sequence count data: removing the noise and preserving large differences.
+        Bioinformatics. https://doi.org/10.1093/bioinformatics/bty895
+    
+
+
+
+```R
+summary(noReplacement)
+```
+
+    
+    out of 1999 with nonzero total read count
+    adjusted p-value < 0.1
+    LFC > 0 (up)       : 323, 16%
+    LFC < 0 (down)     : 344, 17%
+    outliers [1]       : 64, 3.2%
+    low counts [2]     : 117, 5.9%
+    (mean count < 2)
+    [1] see 'cooksCutoff' argument of ?results
+    [2] see 'independentFiltering' argument of ?results
+    
+
+
+
+```R
+table("Is padj < 0.05" = noReplacement$padj < 0.05, "Is outlier" = mcols(dds1)$replace, useNA = "always")
+```
+
+
+                  Is outlier
+    Is padj < 0.05 FALSE TRUE <NA>
+             FALSE  1279    0    0
+             TRUE    539    0    0
+             <NA>    117   64    1
+
+
+
+```R
+table("Is pvalue NA" = is.na(noReplacement$pvalue), "Is outlier" = mcols(dds1)$replace, useNA = "always")
+```
+
+
+                Is outlier
+    Is pvalue NA FALSE TRUE <NA>
+           FALSE  1935    0    0
+           TRUE      0   64    1
+           <NA>      0    0    0
+
+
+
+```R
+# gene362 is not expressed in any of the sample (baseMean == 0)
+# in this case, log2fc, pvalue and padj will all be set to NA (see "Note on p-values set to NA")
+mcols(dds1)[is.na(mcols(dds1)$replace),]
+```
+
+
+    DataFrame with 1 row and 26 columns
+            trueIntercept  trueBeta  trueDisp  baseMean   baseVar   allZero dispGeneEst dispGeneIter   dispFit
+                <numeric> <numeric> <numeric> <numeric> <numeric> <logical>   <numeric>    <numeric> <numeric>
+    gene362     -0.617109  -1.58892    6.2352         0         0      TRUE          NA           NA        NA
+            dispersion  dispIter dispOutlier   dispMAP Intercept condition_B_vs_A SE_Intercept
+             <numeric> <numeric>   <logical> <numeric> <numeric>        <numeric>    <numeric>
+    gene362         NA        NA          NA        NA        NA               NA           NA
+            SE_condition_B_vs_A WaldStatistic_Intercept WaldStatistic_condition_B_vs_A WaldPvalue_Intercept
+                      <numeric>               <numeric>                      <numeric>            <numeric>
+    gene362                  NA                      NA                             NA                   NA
+            WaldPvalue_condition_B_vs_A  betaConv  betaIter  deviance  maxCooks   replace
+                              <numeric> <logical> <numeric> <numeric> <logical> <logical>
+    gene362                          NA        NA        NA        NA        NA        NA
+
+
+## 5. See how counts replacement affects the fold change in detail
+
+While the total number of DEGs is unchanged among `unshrunk`, `old` and `new`, the estimated log fold change of outliers can have their signs (+/-) flipped, i.e. a negative log2fc can become a positive value, and vice versa. See Figure A below.
+
+When outlier replacement is turned off, `lfcShrink` estimates log fold change from the original counts.
 
 
 ```R
 # Outliers
-d1 <- data.frame(baseMean = mle$baseMean[rep], LFC = mle$log2FoldChange[rep], 
-                 oldLFC = old$log2FoldChange[rep], newLFC = new$log2FoldChange[rep])
+d1 <- data.frame(baseMean = unshrunk$baseMean[rep], unshrunkLFC = unshrunk$log2FoldChange[rep], 
+                 oldLFC = old$log2FoldChange[rep], newLFC = new$log2FoldChange[rep], 
+                 noReplacementLFC = noReplacement$log2FoldChange[rep])
 ```
 
 
 ```R
-p1 <- ggplot(d1, aes(LFC, oldLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
+p1 <- ggplot(d1, aes(unshrunkLFC, oldLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
     geom_vline(xintercept = 0, linewidth = 0.2) + geom_hline(yintercept = 0, linewidth = 0.2) +
-    xlim(-10, 10) + ylim(-10, 10) + theme_bw(18) + 
+    xlim(-10, 10) + ylim(-10, 10) + theme_bw(16) + 
     annotate("rect", xmin = 0, xmax = 10, ymin = -10, ymax = 0, fill = "red", alpha = 0.1) +
     annotate("rect", xmin = -10, xmax = 0, ymin = 0, ymax = 10, fill = "red", alpha = 0.1) +
     annotate("text", x = 7, y = -2.5, label = "Sign flip") +
     annotate("text", x = -7, y = 2.5, label = "Sign flip") +
-    ggtitle("MLE vs. lfcShrink on orignal counts", subtitle = sprintf("%d outliers", length(rep)))
+    ggtitle("With replacement\nNo lfcShrink vs. lfcShrink on orignal counts", 
+            subtitle = sprintf("%d outliers", length(rep)))
 
-p2 <- ggplot(d1, aes(LFC, newLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
+p2 <- ggplot(d1, aes(unshrunkLFC, newLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
     geom_vline(xintercept = 0, linewidth = 0.2) + geom_hline(yintercept = 0, linewidth = 0.2) +
-    xlim(-5, 5) + ylim(-5, 5) + theme_bw(18) + 
-    ggtitle("MLE vs. lfcShrink on replaced counts", subtitle = sprintf("%d outliers", length(rep)))
+    xlim(-5, 5) + ylim(-5, 5) + theme_bw(16) + 
+    ggtitle("With replacement\nNo lfcShrink vs. lfcShrink on replaced counts", 
+            subtitle = sprintf("%d outliers", length(rep)))
+
+p3 <- ggplot(d1, aes(noReplacementLFC, oldLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
+    geom_vline(xintercept = 0, linewidth = 0.2) + geom_hline(yintercept = 0, linewidth = 0.2) +
+    xlim(-10, 10) + ylim(-10, 10) + theme_bw(16) + 
+    ggtitle("lfcShrink on orignal counts\nNo replacement vs. With replacement", 
+            subtitle = sprintf("%d outliers", length(rep)))
 ```
 
 
 ```R
-fig(width = 16, height = 6)
-cowplot::plot_grid(p1, p2)
+fig(width = 16, height = 13)
+cowplot::plot_grid(p1, p2, p3, labels = "AUTO", label_size = 24)
 ```
 
 
     
-![png](images/lfcShrink_28_0.png)
+![png](images/README_40_0.png)
     
 
 
-Non-outliers are unaffected as their counts are not replaced and refitted.
+Non-outliers are unaffected as their counts are not replaced and refitted. See Figure A and B below.
 
 
 ```R
 # Non-outliers
-d2 <- data.frame(baseMean = mle$baseMean[-rep], LFC = mle$log2FoldChange[-rep], 
-                 oldLFC = old$log2FoldChange[-rep], newLFC = new$log2FoldChange[-rep])
+d2 <- data.frame(baseMean = unshrunk$baseMean[-rep], unshrunkLFC = unshrunk$log2FoldChange[-rep], 
+                 oldLFC = old$log2FoldChange[-rep], newLFC = new$log2FoldChange[-rep], 
+                 noReplacementLFC = noReplacement$log2FoldChange[-rep])
 ```
 
 
 ```R
-p3 <- ggplot(d2, aes(LFC, oldLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
+p4 <- ggplot(d2, aes(unshrunkLFC, oldLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
     geom_vline(xintercept = 0, linewidth = 0.2) + geom_hline(yintercept = 0, linewidth = 0.2) +
-    xlim(-5.5, 5.5) + ylim(-5.5, 5.5) + theme_bw(18) + 
-    theme_bw(18) + ggtitle("MLE vs. lfcShrink on orignal counts", subtitle = "Non-outliers")
+    xlim(-5.5, 5.5) + ylim(-5.5, 5.5) + theme_bw(16) + 
+    theme_bw(18) + ggtitle("With replacement\nNo lfcShrink vs. lfcShrink on orignal counts", 
+                           subtitle = "Non-outliers")
 
-p4 <- ggplot(d2, aes(LFC, newLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
+p5 <- ggplot(d2, aes(unshrunkLFC, newLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
     geom_vline(xintercept = 0, linewidth = 0.2) + geom_hline(yintercept = 0, linewidth = 0.2) +
-    xlim(-5.5, 5.5) + ylim(-5.5, 5.5) + theme_bw(18) + 
-    theme_bw(18) + ggtitle("MLE vs. lfcShrink on replaced counts", subtitle = "Non-outliers")
+    xlim(-5.5, 5.5) + ylim(-5.5, 5.5) + theme_bw(16) + 
+    theme_bw(18) + ggtitle("With replacement\nNo lfcShrink vs. lfcShrink on replaced counts", 
+                           subtitle = "Non-outliers")
+
+p6 <- ggplot(d2, aes(noReplacementLFC, oldLFC, color = log1p(baseMean))) + geom_point(size = 1, alpha = 1) +
+    geom_vline(xintercept = 0, linewidth = 0.2) + geom_hline(yintercept = 0, linewidth = 0.2) +
+    xlim(-5.5, 5.5) + ylim(-5.5, 5.5) + theme_bw(16) + 
+    theme_bw(18) + ggtitle("lfcShrink on orignal counts\nNo replacement vs. With replacement", 
+                           subtitle = "Non-outliers")
 ```
 
 
 ```R
-fig(width = 16, height = 6)
-cowplot::plot_grid(p3, p4)
+fig(width = 16, height = 13)
+cowplot::plot_grid(p4, p5, p6, labels = "AUTO", label_size = 24)
 ```
 
+    Warning message:
+    “[1m[22mRemoved 1 row containing missing values or values outside the scale range (`geom_point()`).”
     Warning message:
     “[1m[22mRemoved 1 row containing missing values or values outside the scale range (`geom_point()`).”
     Warning message:
@@ -371,7 +588,7 @@ cowplot::plot_grid(p3, p4)
 
 
     
-![png](images/lfcShrink_32_1.png)
+![png](images/README_44_1.png)
     
 
 
